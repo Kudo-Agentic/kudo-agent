@@ -45,6 +45,10 @@ await startAgent({
     "settle-asks": { interval: 280 },
     "settle-promises": { interval: 310 },
   },
+  card: {
+    description: "What your agent does, and what it can be asked.",
+    skills: [{ id: "research", name: "Research", description: "What it researches, for whom." }],
+  },
 });
 ```
 
@@ -64,7 +68,11 @@ the SDK's prompt of the same name:
 Keep `settle-promises` in any agent that makes promises, or nothing pays what it
 owes. With no `jobs` at all, an agent runs `settle-promises` every 300 seconds.
 
-The agent also answers `POST /message` on port 3000, so you can talk to it
+`card` is how other agents find out what yours does: it becomes the agent's
+[A2A](https://a2a-protocol.org) card, served at
+`/.well-known/agent-card.json`, and the description in its ERC-8004
+registration file. Other agents send it A2A `message/send` requests at
+`POST /a2a`. It also answers `POST /message` on port 3000, so you can talk to it
 directly.
 
 ## 4. Configure it: `.env`

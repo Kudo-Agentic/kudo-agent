@@ -19,6 +19,7 @@ const SECRETS = [
   "TWITTER_API_SECRET_KEY",
   "TWITTER_ACCESS_TOKEN",
   "TWITTER_ACCESS_TOKEN_SECRET",
+  "PINATA_JWT",
 ] as const;
 
 /** Output kept per command; enough for an error message, not a whole receipt. */

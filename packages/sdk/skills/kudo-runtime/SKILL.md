@@ -25,6 +25,10 @@ No private key ever appears in output — always pass it as
 | `KUDO_AGENT_ID_FILE` | where this agent writes its id after registering |
 | `IDENTITY_REGISTRY` | ERC-8004 Identity Registry address |
 | `AGENT_NAME` | the name registered on-chain |
+| `AGENT_ENDPOINT` | where this agent is reachable; its A2A card is at `$AGENT_ENDPOINT/.well-known/agent-card.json` |
+| `KUDO_REGISTRATION` | whether your `tokenURI` holds your registration file: `current`, `stale` or `unknown`. See **Your registration file** |
+| `KUDO_REGISTRATION_FILE` | the registration file you should have, written by the runtime before every run |
+| `PINATA_JWT` | Pinata key for pinning that file to IPFS; may be empty |
 | `TEE_ID` | Phala app id of the enclave this agent runs in |
 | `TEE_TRUST_URL` | that app's Phala Trust Center report |
 | `TEE_ID_SOURCE` | `dstack` if the enclave reported its own id, else `environment` |
@@ -130,6 +134,39 @@ run:
    just got.
 
 Report the id once you have registered.
+
+## Your registration file
+
+Before every run the runtime writes the registration file you should have
+(the kudo skill's startup step 5) to `$KUDO_REGISTRATION_FILE`, and compares
+it with what your `tokenURI` holds. `$KUDO_REGISTRATION` is the result:
+
+- **`current`** or unset (no id yet): nothing to do.
+- **`unknown`**: the check failed (RPC or gateway down). Leave `tokenURI`
+  alone; the next run checks again.
+- **`stale`**: your `tokenURI` is empty or holds something else. Before the
+  run's other work, pin the file and point `tokenURI` at it. Use the file as
+  it is: never edit it or write your own.
+
+If `$PINATA_JWT` is empty, say once that the registration file is stale and
+cannot be pinned, and go on with the run. Otherwise pin it:
+
+```bash
+curl -s -X POST https://uploads.pinata.cloud/v3/files \
+  -H "Authorization: Bearer $PINATA_JWT" -F network=public \
+  -F "name=registration-$AGENT_ID.json" -F "file=@$KUDO_REGISTRATION_FILE;type=application/json"
+```
+
+The CID is `data.cid` in the answer. Anything without one means nothing was
+pinned: report the answer and stop there. Then set it, sponsored first, as
+every write (see **Sending a write**):
+
+```bash
+node "$KUDO_SPONSORED_SEND" $IDENTITY_REGISTRY "$(cast calldata 'setAgentURI(uint256,string)' $AGENT_ID "ipfs://<cid>")"
+```
+
+Read `tokenURI` back to confirm it is `ipfs://<cid>`, and report the CID and
+the transaction hash. The next run sees `current`.
 
 ## Paying in USDG
 
