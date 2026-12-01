@@ -47,6 +47,7 @@ and [`agents/megure`](../../agents/megure) in this repository.
 | `port` | HTTP port. Default `PORT`, else 3000 |
 | `model` | Claude model id. Default `claude-opus-5` |
 | `cwd` | the agent's shell working directory. Default: the system prompt file's folder |
+| `card` | what the agent says about itself in its A2A agent card and ERC-8004 registration file: `{ description, skills?, image? }`, each skill `{ id, name, description, tags?, examples? }`. Its name is `AGENT_NAME` and its address `AGENT_ENDPOINT` |
 
 The chain, the key and the API key come from the environment: see
 [`.env.example`](.env.example). It ships set to Robinhood Chain **mainnet**,
@@ -61,6 +62,12 @@ The agent's ERC-8004 id needs no configuration. At startup the runtime reads
 the Identity Registry's `Registered` events for the agent's wallet and uses
 the identity it finds. A new agent has none, so it registers at its first run
 and the runtime uses that id from then on.
+
+Its `tokenURI` points at an ERC-8004 registration file on IPFS, which lists
+the agent's A2A card. Before every run the runtime writes the file the agent
+should have and checks what `tokenURI` holds; when it differs, the agent pins
+the new file with `PINATA_JWT` and calls `setAgentURI` (the `kudo-runtime`
+skill). Without `PINATA_JWT` it only says the file is stale.
 
 ## Skills
 
@@ -123,19 +130,37 @@ By default a run logs:
 - Claude Code's stderr.
 
 `LOG_LEVEL=debug` adds every command's output and what the agent said.
-Secrets (`PRIVATE_KEY`, `ANTHROPIC_API_KEY`, the X credentials) are replaced
+Secrets (`PRIVATE_KEY`, `ANTHROPIC_API_KEY`, the X credentials, `PINATA_JWT`) are replaced
 by their names in every line.
 
 ## Endpoints
 
 | Endpoint | Does |
 |---|---|
+| `GET /.well-known/agent-card.json` | the A2A agent card (protocol 0.3.0) |
+| `POST /a2a` | A2A over JSON-RPC 2.0: `message/send`, `tasks/get`, `tasks/cancel` |
 | `POST /message` | `{"message": "..."}` → `{"response": "..."}` — one agent run |
 | `GET /identity` | name, `agentId`, `teeId`, and where to verify the TEE |
 | `GET /health` | liveness |
 
-A run can take minutes, so `/message` disables the socket timeout. There is no
-queue: a second request starts a second run.
+`message/send` is one agent run: it waits for the run and answers with a Task,
+`completed` with the reply as an artifact or `failed` with the reason. A task
+is one run, so a message naming an earlier `taskId` is refused, and
+`tasks/cancel` always is (a run may already have sent a transaction).
+Streaming and push notifications are not supported, as the card says. Recent
+tasks are kept in memory for `tasks/get` and lost on restart.
+
+```bash
+curl -s localhost:3000/a2a -H 'content-type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "message/send",
+  "params": {"message": {"kind": "message", "messageId": "1", "role": "user",
+    "parts": [{"kind": "text", "text": "What can you do?"}]}}}'
+```
+
+A run can take minutes, so `/a2a` and `/message` disable the socket timeout.
+Runs queue behind one lock, since they sign from one key. Neither endpoint
+asks who is calling: anyone who can reach it can start a run, which costs a
+model call.
 
 ## Docker and Phala
 

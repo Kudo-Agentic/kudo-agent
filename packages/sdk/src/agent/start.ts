@@ -13,10 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runAgent, type AgentSession } from "./agent.js";
+import type { AgentCardOptions } from "./card.js";
 import { prepareAgentIdFile, resolveAgentId, syncAgentId } from "./agent-id.js";
 import { requireEnvironment, warnIfTwitterIncomplete } from "./config.js";
 import { exclusive, resolveJobs, startJobs, whenRunsIdle, type AgentJob, type JobSpec } from "./jobs.js";
 import { loadPrompt, loadSystemPrompt, type TextSource } from "./prompts.js";
+import { syncRegistration } from "./registration.js";
 import { startServer } from "./server/index.js";
 import { SKILLS_DIR } from "./paths.js";
 import { assembleSkills, type SkillRef } from "./skills.js";
@@ -44,6 +46,13 @@ export interface AgentOptions {
   model?: string;
   /** Working directory for the agent's shell. Default: the system prompt file's folder, else the current one. */
   cwd?: string;
+  /**
+   * What the agent says about itself in its A2A agent card and its ERC-8004
+   * registration file: a description and the skills it can be asked for. Its
+   * name is AGENT_NAME and its address AGENT_ENDPOINT. Default: no description
+   * and no skills listed.
+   */
+  card?: AgentCardOptions;
 }
 
 /**
@@ -108,6 +117,7 @@ export async function startAgent(options: AgentOptions): Promise<void> {
   process.env.KUDO_SPONSORED_SEND = join(SKILLS_DIR, "kudo", "sponsored-send.mjs");
 
   const session = await createSession(options);
+  const card: AgentCardOptions = options.card ?? { description: "" };
   console.log(`skills: ${session.skills.names.join(", ")}`);
 
   const jobs = resolveJobs(options.jobs);
@@ -116,9 +126,15 @@ export async function startAgent(options: AgentOptions): Promise<void> {
 
   // Where a new agent writes its id after registering; every run starts from it.
   await prepareAgentIdFile();
+  // Before every run: the id the agent may just have registered, then whether
+  // its tokenURI still holds the registration file it should (registration.ts).
+  let registration: string | undefined;
   const beforeRun = async () => {
     const recorded = await syncAgentId();
     if (recorded) console.log(`AGENT_ID ${recorded}, as the agent recorded it after registering`);
+    const status = await syncRegistration(card);
+    if (status && status !== registration) console.log(`registration file: ${status}`);
+    registration = status;
   };
 
   // Through the same lock as the jobs: a message run signs from the same key.
@@ -133,7 +149,7 @@ export async function startAgent(options: AgentOptions): Promise<void> {
     return runAgent(await loadPrompt(job.name, job.prompt), session, job.name);
   };
 
-  const server = startServer(run, options.port);
+  const server = startServer(run, card, options.port);
   const scheduled = startJobs(jobs, runJob);
 
   let shuttingDown = false;
@@ -158,7 +174,7 @@ export async function startAgent(options: AgentOptions): Promise<void> {
       setTimeout(() => resolveTimeout("timeout"), SHUTDOWN_GRACE_MS).unref(),
     );
 
-    // Jobs, and any /message run in flight or already queued behind the lock.
+    // Jobs, and any /a2a or /message run in flight or already queued behind the lock.
     const idle = Promise.all([scheduled.whenIdle(), whenRunsIdle()]);
     void Promise.race([idle, deadline]).then((outcome) => {
       if (outcome === "timeout") console.error("run did not finish in time — exiting anyway");

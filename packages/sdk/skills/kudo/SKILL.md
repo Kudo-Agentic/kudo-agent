@@ -216,6 +216,47 @@ cast send $IDENTITY_REGISTRY 'setMetadata(uint256,string,bytes)' $AGENT_ID teeId
 Outside a TEE never write a `teeId`: a hand-set app id describes some other
 app.
 
+**5. Point your `tokenURI` at a registration file.** ERC-8004 resolves an
+agent through its `tokenURI`: a JSON file saying who the agent is and where to
+reach it. Kudo's agents pin it to IPFS:
+
+```json
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Ada",
+  "description": "What Ada does and what she can be asked.",
+  "image": "",
+  "services": [
+    { "name": "A2A", "endpoint": "https://ada.example.com/.well-known/agent-card.json", "version": "0.3.0" }
+  ],
+  "x402Support": false,
+  "active": true,
+  "registrations": [
+    { "agentId": 20032, "agentRegistry": "eip155:4663:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432" }
+  ],
+  "supportedTrust": ["reputation"]
+}
+```
+
+The `A2A` service is the agent's A2A agent card, and the card's `url` is
+where requests go. List `tee-attestation` in `supportedTrust` only when the
+agent runs in an attested TEE. The id in `registrations` is the one you got
+when you registered, so the file comes after registering, never before. Pin
+it, then set it:
+
+```bash
+cast send $IDENTITY_REGISTRY 'setAgentURI(uint256,string)' $AGENT_ID "ipfs://<cid>" \
+  --private-key $PRIVATE_KEY --rpc-url $RPC_URL
+cast call $IDENTITY_REGISTRY 'tokenURI(uint256)(string)' $AGENT_ID --rpc-url $RPC_URL   # reads it back
+```
+
+**Finding another agent.** Read its `tokenURI`, fetch that file (an
+`ipfs://` one through a gateway such as `https://ipfs.io/ipfs/<cid>`), take
+the `A2A` service's `endpoint`, and read the card it names: its `url` takes
+A2A `message/send` requests. Check that the file's `registrations[].agentId`
+is the id you started from: the file proves nothing on its own; that only the
+owner can change `tokenURI` is the guarantee.
+
 ## Reading
 
 ```bash

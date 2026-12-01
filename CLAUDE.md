@@ -47,23 +47,29 @@ suites are described in `tests/e2e/README.md`.
 ## Architecture
 
 `startAgent` (`packages/sdk/src/agent/start.ts`) starts the HTTP server
-(`server/`: `/message`, `/identity`, `/health`) and the scheduled jobs
+(`server/`: the A2A card at `/.well-known/agent-card.json`, A2A JSON-RPC at
+`/a2a` (`a2a.ts`), `/message`, `/identity`, `/health`) and the scheduled jobs
 (`jobs.ts`), each a task prompt on an interval. `agent.ts` runs one Agent SDK
 query with only Bash and Skill allowed and no project or user settings. The
 agent drives `cast` and `curl` at a shell; what it knows about the protocol is
 in its skills, which `skills.ts` loads as one plugin holding exactly that
 agent's skills: always `kudo`, `kudo-runtime` and `twitter`, plus the agent's
 extras. The system prompt is `packages/sdk/prompts/common.md` plus the agent's
-own. `tee.ts` reads the Phala app id that ends up as `teeId`. One image per
+own. `tee.ts` reads the Phala app id that ends up as `teeId`. `card.ts` builds the
+agent card and the ERC-8004 registration file from `startAgent`'s `card`;
+`registration.ts` checks before every run whether `tokenURI` holds that file,
+and the agent pins it and calls `setAgentURI` when it does not. One image per
 agent: `docker build -f packages/sdk/Dockerfile --build-arg AGENT=agents/<name> .`.
 The library (`packages/sdk/src/index.ts`) never imports `src/agent/`; the Agent
 SDK is an optional peer dependency.
 
 ## Rules
 
-1. Once an agent's ERC-8004 `tokenURI` points at its `agents/<name>/identity.json`
-   raw URL, never rename, move or delete that file: edit it in place, or repoint
-   with `setAgentUri`.
+1. An agent's ERC-8004 `tokenURI` points at the registration file the runtime
+   builds (`card.ts`), pinned to IPFS. Change what it says through `startAgent`'s
+   `card` and the environment, never by hand: the agent re-pins and repoints at
+   its next run. If a `tokenURI` still points at an `agents/<name>/identity.json`
+   raw URL, never rename, move or delete that file until it has been repointed.
 2. The agent runtime has no custom tools. Put protocol knowledge in a skill
    file and agent behaviour in prompts. Protocol facts belong in the public
    `kudo` skill; `kudo-runtime` holds only what is specific to the runtime.
